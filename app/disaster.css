@@ -1,0 +1,296 @@
+@import "./ugly-winter.css";
+
+/* A deliberate 1998 web disaster. No artwork, badges, or cards. */
+:root {
+  --ink: #22006a;
+  --pink: #fffb00;
+  --coral: #f00011;
+  --mint: #00ee44;
+  --paper: #fffeca;
+  --line: #fa00bb;
+  font-family: "Comic Sans MS", "Times New Roman", cursive;
+  color: #19006b;
+  background: rgba(20, 20, 25, 1);
+  color-scheme: light;
+}
+
+html, body { min-height: 100%; overflow-x: hidden; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: rgba(20, 20, 25, 1);
+  background-image: linear-gradient(rgba(20, 20, 25, .12), rgba(20, 20, 25, .12)), url("/santa-background.png");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  font-family: "Comic Sans MS", "Times New Roman", cursive !important;
+}
+
+body, button, input, textarea, select, .brand, h1, h2, h3, p, label, nav, marquee {
+  font-family: "Comic Sans MS", "Times New Roman", cursive !important;
+}
+
+svg, img, .hero-art, .tiny-star, .title-spark, .art-star, .art-squiggle,
+.secret-sticker, .gift-sticker, .santa-small, .santa-doodle, .step-icon,
+.promise-symbol, .avatar, .card-corner, .confetti { display: none !important; }
+
+.wrapper { width: 97% !important; max-width: none !important; }
+.header {
+  min-height: 62px !important;
+  height: auto !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 4px 18px !important;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 7px !important;
+  margin-top: 3px;
+  background: #d2d2d2 !important;
+  border: 4px ridge #11117b !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  position: relative;
+  z-index: 3;
+}
+.brand {
+  color: #130036 !important;
+  font-size: 24px !important;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -1px;
+  text-shadow: 2px 2px #ff3434 !important;
+  transform: rotate(-1deg);
+  text-decoration: underline;
+}
+.home-header .home-title {
+  display: block;
+  max-width: min(54vw, 560px);
+  color: #170027 !important;
+  font-family: "Comic Sans MS", "Times New Roman", cursive !important;
+  font-size: clamp(17px, 2.8vw, 29px) !important;
+  font-weight: 900;
+  letter-spacing: 0 !important;
+  line-height: 1.05;
+  text-decoration: underline wavy #f00011;
+  text-shadow: 2px 3px 0 #fffb00, -2px -1px 0 #f00011 !important;
+  transform: rotate(-1.3deg);
+}
+.header nav { display: flex; flex-wrap: wrap; gap: 4px 17px !important; }
+.nav-link {
+  color: #12007c !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 2px !important;
+  font-size: 13px !important;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.disaster-home {
+  min-height: calc(100vh - 76px);
+  position: relative;
+  padding: 12px 5px 42px;
+  overflow: visible;
+}
+.home-figure {
+  display: block !important;
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  bottom: 2vh;
+  width: clamp(115px, 16vw, 150px);
+  height: 19vh;
+  object-fit: contain;
+  object-position: center bottom;
+  transform: translateX(-50%);
+  transform-origin: center bottom;
+  transition: transform .3s cubic-bezier(.2,.8,.25,1);
+  pointer-events: none;
+}
+.home-figure.squished { transform: translateX(-50%) scaleY(.5) rotate(-1deg); }
+.broken-banner {
+  width: min(750px, 95%);
+  margin: 2px auto 0 !important;
+  padding: 3px 6px;
+  border: 5px double #040078;
+  background: #d7d4b8;
+  color: #050078;
+  font-family: "Times New Roman", serif !important;
+  font-size: clamp(23px, 4.5vw, 37px) !important;
+  font-style: italic;
+  font-weight: 900;
+  text-align: center;
+  text-decoration: underline wavy red;
+  text-shadow: 2px 2px #f94646;
+}
+.coming-soon {
+  margin: 0 auto 12px !important;
+  width: min(750px, 95%);
+  padding: 1px 6px;
+  background: #aaa99b;
+  border: 2px solid #78757d;
+  color: #151049;
+  font-family: "Times New Roman", serif !important;
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  text-align: left;
+}
+.under-construction {
+  margin: 10px 8px !important;
+  width: max-content;
+  max-width: 77%;
+  padding: 3px 5px;
+  color: #ff0000;
+  background: #fff996;
+  border: 2px dashed #c90000;
+  font: bold 13px "Courier New", monospace !important;
+  transform: rotate(-1deg);
+}
+.bad-marquee {
+  display: block;
+  margin: 6px -6px 17px;
+  width: calc(100% + 12px);
+  height: 25px;
+  line-height: 25px;
+  background: #ffeb00;
+  border-block: 2px solid red;
+  color: #e900a9;
+  font-size: 14px;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bad-marquee > div {
+  width: max-content;
+  animation: broken-marquee 12s linear infinite;
+}
+@keyframes broken-marquee {
+  from { transform: translateX(100vw); }
+  to { transform: translateX(-100%); }
+}
+.disaster-home h1 {
+  display: block;
+  width: max-content;
+  max-width: 86%;
+  margin: 17px 0 11px !important;
+  color: #104ade;
+  background: #fff306;
+  border: 1px solid #666;
+  padding: 2px 7px;
+  font-family: "Times New Roman", serif !important;
+  font-size: clamp(28px, 7vw, 62px) !important;
+  letter-spacing: -3px;
+  line-height: .98 !important;
+  text-shadow: none !important;
+  transform: rotate(-1deg);
+}
+.disaster-home h1 span { color: #fa0000; text-decoration: underline; }
+.disaster-home > p:not(.broken-banner):not(.coming-soon):not(.under-construction):not(.counter-line):not(.button-warning):not(.home-link) {
+  max-width: 560px;
+  color: #183a00;
+  font-family: "Times New Roman", serif !important;
+  font-size: 15px;
+  line-height: 1.32;
+}
+.counter-line {
+  width: max-content;
+  max-width: 83%;
+  padding: 2px 5px;
+  margin: 3px 0 !important;
+  color: #f500cf;
+  background: #eeeedc;
+  border: 1px inset #999;
+  font: bold 11px "Courier New", monospace !important;
+}
+.button, .text-button, .icon-button {
+  background: #d5d0c3 !important;
+  color: #190075 !important;
+  border: 3px outset #9b968f !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transform: none;
+  font-family: "Comic Sans MS", cursive !important;
+  font-size: 14px !important;
+  font-weight: 900;
+}
+.button:hover:not(:disabled) { background: #ffeb00 !important; box-shadow: 2px 2px 0 red !important; transform: rotate(-2deg); }
+.button.dark, .button.light, .button.coral { background: #d5d0c3 !important; color: #190075 !important; }
+.dangling-button {
+  position: fixed !important;
+  z-index: 35;
+  top: 15vh;
+  left: 50%;
+  right: auto;
+  width: 184px;
+  margin-left: -92px;
+  min-height: 58px;
+  padding: 7px 10px !important;
+  background: #f1f0e5 !important;
+  border: 3px solid #b30000 !important;
+  border-radius: 3px !important;
+  box-shadow: 3px 4px 0 #22006a !important;
+  transform: none;
+  transform-origin: center;
+  cursor: pointer;
+}
+.dangling-button.falling { transform-origin: center center; transition: none !important; }
+.button-warning { color: red; font: bold 10px "Courier New", monospace !important; margin-top: 6px !important; }
+.home-link { color: #0000ee; cursor: pointer; text-decoration: underline; font: 12px "Times New Roman", serif !important; margin: 7px 3px !important; width: max-content; }
+.home-link:hover { color: #f000a7; }
+
+.hero-art, .ticker, .how-section, .promise, .setup-santa { display: none !important; }
+.workspace { min-height: 70vh; padding: 12px 8px 50px !important; }
+.setup-grid { display: block !important; max-width: none !important; }
+.setup-aside { margin-bottom: 9px; }
+.setup-aside h1 { font-size: 31px !important; }
+.form-card, .panel, .reveal-card, .join-card, .modal, .class-link-card,
+.event-summary, .host-key, .invite-panel {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.form-card, .panel, .reveal-card, .join-card { padding: 8px 3px !important; }
+.dashboard-grid { display: block !important; }
+.dashboard-sidebar { display: block !important; }
+.panel-heading, .section-heading, .code-list-heading { display: block !important; }
+.panel-heading .icon-button { display: none !important; }
+.invite-row { border-bottom: 1px dotted red !important; }
+.invite-info input { text-decoration: none !important; }
+.panel-foot, .event-facts, .progress-track, .event-note { border: 0 !important; }
+.reveal-page { max-width: none !important; padding: 18px 6px 45px !important; }
+.loading-page { min-height: 60vh; }
+.modal { background: #f3f3e6 !important; padding: 15px !important; border: 4px ridge blue !important; }
+.modal::backdrop { background: #5522557a; }
+input, textarea {
+  width: min(100%, 540px);
+  background: #f0eee0 !important;
+  color: #1e0067 !important;
+  border: 3px inset #999 !important;
+  border-radius: 0 !important;
+  box-shadow: 3px 3px 0 #ff00bb !important;
+  font-family: "Courier New", monospace !important;
+  font-size: 16px !important;
+}
+input::placeholder, textarea::placeholder { color: #777; }
+label { text-decoration: underline dotted red !important; font-size: 14px !important; }
+.footer { display: block !important; min-height: 60px; padding: 8px 4px !important; border-top: 3px double red !important; background: transparent !important; }
+.footer p { font: 11px "Times New Roman", serif !important; }
+.snow-container { position: fixed; inset: 0; z-index: 99999; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; }
+.snowflake { position: absolute; background-color: white; border-radius: 50%; opacity: .8; pointer-events: none; }
+@keyframes fall { 0% { opacity: 0; transform: translateY(0); } 10% { opacity: 1; } 100% { opacity: .5; transform: translateY(100vh); } }
+@keyframes diagonal-fall { 0% { opacity: 0; transform: translate(0, 0); } 10% { opacity: 1; } 100% { opacity: .25; transform: translate(10vw, 100vh); } }
+.skip-link { font-family: "Comic Sans MS", cursive !important; }
+
+@media (max-width: 700px) {
+  .header { display: block !important; }
+  .header nav { justify-content: flex-start; }
+  .dangling-button { top: 15vh; left: 50%; right: auto; width: 184px; margin-left: -92px; }
+  .home-header .home-title { max-width: 100%; }
+  .coming-soon { font-size: 10px !important; }
+  .button.coral, .button.dark, .button.light { min-height: 36px; }
+}
