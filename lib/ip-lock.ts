@@ -8,36 +8,45 @@ export type SpinLockRecord = {
   spunAt: number;
 };
 
-const STORAGE_DEVICE_KEY = "santa_wheel_lock_v2";
-const STORAGE_IPS_KEY = "santa_wheel_locked_ips_v2";
-const COOKIE_KEY = "santa_wheel_lock_v2";
-const IDB_NAME = "SantaWheelLockDB_v2";
+const STORAGE_DEVICE_KEY = "santa_wheel_lock_v3";
+const STORAGE_IPS_KEY = "santa_wheel_locked_ips_v3";
+const COOKIE_KEY = "santa_wheel_lock_v3";
+const IDB_NAME = "SantaWheelLockDB_v3";
 const IDB_STORE = "locks";
 
-const LEGACY_STORAGE_DEVICE_KEY = "santa_wheel_lock_v1";
-const LEGACY_STORAGE_IPS_KEY = "santa_wheel_locked_ips_v1";
-const LEGACY_COOKIE_KEY = "santa_wheel_lock_v1";
-const LEGACY_IDB_NAME = "SantaWheelLockDB";
+const LEGACY_KEYS = [
+  "santa_wheel_lock_v1",
+  "santa_wheel_locked_ips_v1",
+  "santa_wheel_lock_v2",
+  "santa_wheel_locked_ips_v2",
+];
+const LEGACY_COOKIES = ["santa_wheel_lock_v1", "santa_wheel_lock_v2"];
+const LEGACY_IDB_NAMES = ["SantaWheelLockDB", "SantaWheelLockDB_v2"];
 
 let legacyCleared = false;
 
-function clearLegacyV1Locks(): void {
+function clearLegacyLocks(): void {
   if (legacyCleared || typeof window === "undefined") return;
   legacyCleared = true;
   try {
-    window.localStorage.removeItem(LEGACY_STORAGE_DEVICE_KEY);
-    window.localStorage.removeItem(LEGACY_STORAGE_IPS_KEY);
+    for (const key of LEGACY_KEYS) {
+      window.localStorage.removeItem(key);
+    }
   } catch {
     // Ignore storage access errors.
   }
   try {
-    document.cookie = `${LEGACY_COOKIE_KEY}=; max-age=0; path=/; SameSite=Lax`;
+    for (const cookieName of LEGACY_COOKIES) {
+      document.cookie = `${cookieName}=; max-age=0; path=/; SameSite=Lax`;
+    }
   } catch {
     // Ignore cookie errors.
   }
   try {
     if ("indexedDB" in window) {
-      window.indexedDB.deleteDatabase(LEGACY_IDB_NAME);
+      for (const dbName of LEGACY_IDB_NAMES) {
+        window.indexedDB.deleteDatabase(dbName);
+      }
     }
   } catch {
     // Ignore IndexedDB errors.
@@ -233,7 +242,7 @@ async function writeIdbLock(record: SpinLockRecord): Promise<void> {
 /** Read any existing spin lock across localStorage, IndexedDB, and cookies, healing missing layers. */
 export async function readSpinLock(currentIp: string | null): Promise<SpinLockRecord | null> {
   if (typeof window === "undefined") return null;
-  clearLegacyV1Locks();
+  clearLegacyLocks();
 
   const found =
     readLocalStorageLock(currentIp) ??
