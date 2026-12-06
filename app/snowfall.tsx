@@ -10,6 +10,7 @@ export default function Snowfall() {
     const container = containerRef.current;
     if (!container) return;
 
+    const root = container;
     const maxSnowflakes = 200;
     const snowflakes = new Set<HTMLDivElement>();
     let snowflakeInterval: number | undefined;
@@ -37,7 +38,7 @@ export default function Snowfall() {
       snowflake.className = "snowflake";
       snowflake.addEventListener("animationend", () => resetSnowflake(snowflake));
       snowflakes.add(snowflake);
-      container.appendChild(snowflake);
+      root.appendChild(snowflake);
       resetSnowflake(snowflake);
     }
 
@@ -50,7 +51,7 @@ export default function Snowfall() {
 
     function handleVisibilityChange() {
       isTabActive = !document.hidden;
-      container.querySelectorAll<HTMLDivElement>(".snowflake").forEach(snowflake => {
+      root.querySelectorAll<HTMLDivElement>(".snowflake").forEach(snowflake => {
         snowflake.style.animationPlayState = isTabActive ? "running" : "paused";
       });
       if (isTabActive) generateSnowflakes();
@@ -72,7 +73,7 @@ export default function Snowfall() {
       if (resizeTimeout !== undefined) window.clearTimeout(resizeTimeout);
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      container.replaceChildren();
+      root.replaceChildren();
     };
   }, []);
 
