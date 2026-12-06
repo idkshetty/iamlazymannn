@@ -9,6 +9,11 @@ import {
   toFirebaseGiverKey,
   toFirebaseIpKey,
 } from "../lib/wheel-data.ts";
+import {
+  decryptVaultState,
+  encryptVaultState,
+  isEncryptedVault,
+} from "../lib/vault-crypto.ts";
 
 const EXPECTED_NAMES = [
   "Joshmith",
@@ -108,4 +113,52 @@ test("computeTargetRotation and getRestRotationForIndex land every slice squarel
       }
     }
   }
+});
+
+test("AES-GCM vault encrypts all names/IPs, uses fresh IVs, roundtrips, and rejects tampering", async () => {
+  const sample = {
+    spinsByGiver: {
+      vishnu: {
+        giver: "Vishnu",
+        recipient: "Rachael",
+        recipientIndex: 11,
+        ip: "203.0.113.42",
+        spunAt: 1796544766636,
+      },
+    },
+    lockedIps: {
+      "203_0_113_42": {
+        giver: "Vishnu",
+        recipient: "Rachael",
+        recipientIndex: 11,
+        ip: "203.0.113.42",
+        spunAt: 1796544766636,
+      },
+    },
+  };
+
+  const v1 = await encryptVaultState(sample, 1);
+  const v2 = await encryptVaultState(sample, 1);
+
+  assert.ok(isEncryptedVault(v1));
+  assert.equal(v1.rev, 1);
+  assert.notEqual(v1.iv, v2.iv);
+  assert.notEqual(v1.ct, v2.ct);
+
+  const rawText = JSON.stringify(v1);
+  for (const leak of ["Vishnu", "Rachael", "203.0.113.42", "203_0_113_42", "vishnu"]) {
+    assert.ok(!rawText.includes(leak), `Ciphertext leaked plaintext: ${leak}`);
+  }
+
+  const decrypted = await decryptVaultState(v1);
+  assert.deepEqual(decrypted, sample);
+
+  const empty = await decryptVaultState(null);
+  assert.deepEqual(empty, { spinsByGiver: {}, lockedIps: {} });
+
+  const tampered = {
+    ...v1,
+    ct: v1.ct.slice(0, -2) + (v1.ct.endsWith("AA") ? "BB" : "AA"),
+  };
+  await assert.rejects(() => decryptVaultState(tampered));
 });
