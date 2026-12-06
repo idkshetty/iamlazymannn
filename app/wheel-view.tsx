@@ -6,8 +6,10 @@ import {
   computeTargetRotation,
   findParticipantIndex,
   getRestRotationForIndex,
+  toFirebaseGiverKey,
 } from "@/lib/wheel-data";
 import {
+  clearSpinLock,
   fetchPublicIp,
   readSpinLock,
   writeSpinLock,
@@ -114,6 +116,7 @@ export default function WheelView() {
   const tickTimerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const spinningRef = useRef(false);
+  const lockRecordRef = useRef<SpinLockRecord | null>(null);
 
   const [nameInput, setNameInput] = useState("");
   const [error, setError] = useState("");
@@ -206,6 +209,7 @@ export default function WheelView() {
       const localExisting = await readSpinLock(ip);
       if (!active) return;
       if (localExisting) {
+        lockRecordRef.current = localExisting;
         setLockRecord(localExisting);
         rotationRef.current = getRestRotationForIndex(localExisting.recipientIndex);
         redraw();
@@ -213,14 +217,27 @@ export default function WheelView() {
       setCheckingLock(false);
 
       unsubscribe = subscribeWheelState(
-        ({ spinCount: liveCount, isIpLocked }) => {
+        ({ spinCount: liveCount, isIpLocked, spunGivers, hasGiversSnapshot }) => {
           if (!active) return;
           setSpinCount(liveCount);
           setFirebaseError("");
 
           // Never interrupt an active spin animation when our own claim commits
-          if (!spinningRef.current && isIpLocked) {
-            setIpLockedExternally(true);
+          if (!spinningRef.current) {
+            setIpLockedExternally(isIpLocked);
+
+            // If this device holds a stale local lock from an earlier round (giver not in live spunGivers), auto-unlock it
+            if (hasGiversSnapshot && lockRecordRef.current) {
+              const giverKey = toFirebaseGiverKey(lockRecordRef.current.giver);
+              if (spunGivers[giverKey] !== true) {
+                void clearSpinLock();
+                lockRecordRef.current = null;
+                setLockRecord(null);
+                setJustRevealed(false);
+                rotationRef.current = 0;
+                redraw();
+              }
+            }
           }
         },
         ip,
@@ -269,6 +286,7 @@ export default function WheelView() {
 
     const localExisting = await readSpinLock(detectedIp);
     if (localExisting) {
+      lockRecordRef.current = localExisting;
       setLockRecord(localExisting);
       rotationRef.current = getRestRotationForIndex(localExisting.recipientIndex);
       redraw();
@@ -301,6 +319,7 @@ export default function WheelView() {
     }
 
     setSpinCount(claim.spinCount);
+    lockRecordRef.current = claim.record;
     await writeSpinLock(claim.record);
 
     const startRotation = rotationRef.current;

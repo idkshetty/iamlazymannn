@@ -265,3 +265,36 @@ export async function writeSpinLock(record: SpinLockRecord): Promise<void> {
   writeCookieLock(record);
   await writeIdbLock(record);
 }
+
+/** Clear all active v3 local spin locks across localStorage, cookies, and IndexedDB. */
+export async function clearSpinLock(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_DEVICE_KEY);
+    window.localStorage.removeItem(STORAGE_IPS_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
+  try {
+    document.cookie = `${COOKIE_KEY}=; max-age=0; path=/; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors.
+  }
+  const db = await openLockDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  } finally {
+    db.close();
+  }
+}

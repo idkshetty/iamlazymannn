@@ -36,6 +36,8 @@ const MAX_CLAIM_ATTEMPTS = 8;
 export type WheelStateSummary = {
   spinCount: number;
   isIpLocked: boolean;
+  spunGivers: Record<string, boolean>;
+  hasGiversSnapshot: boolean;
 };
 
 export type ClaimSpinResult =
@@ -94,18 +96,27 @@ export function subscribeWheelState(
   const ipKey = currentIp ? toFirebaseIpKey(currentIp) : null;
   let latestCount = 0;
   let latestIpLocked = false;
+  let latestSpunGivers: Record<string, boolean> = {};
+  let hasGiversSnapshot = false;
 
   const emit = () => {
-    onUpdate({ spinCount: latestCount, isIpLocked: latestIpLocked });
+    onUpdate({
+      spinCount: latestCount,
+      isIpLocked: latestIpLocked,
+      spunGivers: latestSpunGivers,
+      hasGiversSnapshot,
+    });
   };
 
   const unsubGivers = onValue(
     ref(db, `${WHEEL_BASE_PATH}/spunGivers`),
     (snapshot) => {
       const val = snapshot.val() as Record<string, boolean> | null;
-      latestCount = val
-        ? Object.values(val).filter((v) => v === true).length
-        : 0;
+      latestSpunGivers = val ?? {};
+      hasGiversSnapshot = true;
+      latestCount = Object.values(latestSpunGivers).filter(
+        (v) => v === true,
+      ).length;
       emit();
     },
     (error) => {
