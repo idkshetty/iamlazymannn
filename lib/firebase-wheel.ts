@@ -6,16 +6,10 @@ import {
   getDatabase,
   onValue,
   ref,
-  runTransaction,
+  update,
   type Database,
 } from "firebase/database";
 import type { SpinLockRecord } from "./ip-lock";
-import {
-  decryptVaultState,
-  encryptVaultState,
-  isEncryptedVault,
-  type VaultPlainState,
-} from "./vault-crypto";
 import {
   PARTICIPANTS,
   findParticipantIndex,
@@ -36,17 +30,17 @@ const firebaseConfig = {
   measurementId: "G-3EL6VERQFD",
 };
 
-const WHEEL_VAULT_PATH = "secretSantaWheel/vault";
-const MAX_CAS_RETRIES = 8;
+const WHEEL_BASE_PATH = "secretSantaWheel/v3";
+const MAX_CLAIM_ATTEMPTS = 8;
 
 export type WheelStateSummary = {
   spinCount: number;
-  lockedRecordForIp: SpinLockRecord | null;
+  isIpLocked: boolean;
 };
 
 export type ClaimSpinResult =
   | { status: "claimed"; record: SpinLockRecord; spinCount: number }
-  | { status: "ip_locked"; record: SpinLockRecord; spinCount: number }
+  | { status: "ip_locked"; spinCount: number }
   | { status: "giver_already_spun"; giver: string; spinCount: number }
   | { status: "all_taken"; spinCount: number }
   | { status: "error"; message: string };
@@ -62,7 +56,33 @@ function isPermissionError(error: unknown): boolean {
   return /permission_denied|permission denied/i.test(text);
 }
 
-/** Subscribe to live spin counts and global IP locks from the encrypted Firebase vault. */
+async function readWheelFlags(
+  db: Database,
+  ipKey: string | null,
+): Promise<{
+  spunGivers: Record<string, boolean>;
+  takenRecipients: Record<string, boolean>;
+  isIpLocked: boolean;
+}> {
+  const [giversSnap, takenSnap, ipSnap] = await Promise.all([
+    get(ref(db, `${WHEEL_BASE_PATH}/spunGivers`)),
+    get(ref(db, `${WHEEL_BASE_PATH}/takenRecipients`)),
+    ipKey
+      ? get(ref(db, `${WHEEL_BASE_PATH}/lockedIps/${ipKey}`))
+      : Promise.resolve(null),
+  ]);
+
+  return {
+    spunGivers: (giversSnap.val() as Record<string, boolean> | null) ?? {},
+    takenRecipients: (takenSnap.val() as Record<string, boolean> | null) ?? {},
+    isIpLocked: ipSnap ? ipSnap.val() === true : false,
+  };
+}
+
+/**
+ * Subscribe to the live spin counter (`spunGivers`) and the visitor's own IP lock
+ * without storing or reading any `giver -> recipient` pairings in Firebase.
+ */
 export function subscribeWheelState(
   onUpdate: (summary: WheelStateSummary) => void,
   currentIp: string | null,
@@ -71,54 +91,60 @@ export function subscribeWheelState(
   const db = getWheelDb();
   if (!db) return () => {};
 
-  const vaultRef = ref(db, WHEEL_VAULT_PATH);
   const ipKey = currentIp ? toFirebaseIpKey(currentIp) : null;
-  let seq = 0;
+  let latestCount = 0;
+  let latestIpLocked = false;
 
-  return onValue(
-    vaultRef,
+  const emit = () => {
+    onUpdate({ spinCount: latestCount, isIpLocked: latestIpLocked });
+  };
+
+  const unsubGivers = onValue(
+    ref(db, `${WHEEL_BASE_PATH}/spunGivers`),
     (snapshot) => {
-      const currentSeq = ++seq;
-      const raw = snapshot.val();
-
-      void (async () => {
-        try {
-          if (raw !== null && !isEncryptedVault(raw)) {
-            if (currentSeq === seq) {
-              onError("Encrypted vault format is invalid.");
-            }
-            return;
-          }
-
-          const plain = await decryptVaultState(raw);
-          if (currentSeq !== seq) return;
-
-          const spinCount = Object.keys(plain.spinsByGiver).length;
-          const lockedRecordForIp =
-            ipKey && plain.lockedIps[ipKey] ? plain.lockedIps[ipKey] : null;
-          onUpdate({ spinCount, lockedRecordForIp });
-        } catch {
-          if (currentSeq === seq) {
-            onError("Could not decrypt live wheel state from Firebase.");
-          }
-        }
-      })();
+      const val = snapshot.val() as Record<string, boolean> | null;
+      latestCount = val
+        ? Object.values(val).filter((v) => v === true).length
+        : 0;
+      emit();
     },
     (error) => {
       if (isPermissionError(error)) {
         onError(
-          "Firebase database rules are blocking reads on secretSantaWheel/vault. Update your Realtime Database Rules to allow read/write on secretSantaWheel/vault.",
+          "Firebase Realtime Database Rules need to be updated for secretSantaWheel/v3.",
         );
       } else {
         onError("Could not sync live wheel counter from Firebase.");
       }
     },
   );
+
+  const unsubIp = ipKey
+    ? onValue(
+        ref(db, `${WHEEL_BASE_PATH}/lockedIps/${ipKey}`),
+        (snapshot) => {
+          latestIpLocked = snapshot.val() === true;
+          emit();
+        },
+        (error) => {
+          if (isPermissionError(error)) {
+            onError(
+              "Firebase Realtime Database Rules need to be updated for secretSantaWheel/v3.",
+            );
+          }
+        },
+      )
+    : () => {};
+
+  return () => {
+    unsubGivers();
+    unsubIp();
+  };
 }
 
 /**
- * Atomically claim a truly random untaken Secret Santa match for `giverIndex`,
- * lock `currentIp`, and write the AES-256-GCM encrypted vault using optimistic CAS.
+ * Atomically claim an untaken recipient using multi-path write-once RTDB updates
+ * without storing any pairing (`giver -> recipient`) in Firebase.
  */
 export async function claimWheelSpin(
   giverIndex: number,
@@ -132,54 +158,40 @@ export async function claimWheelSpin(
   const giver = PARTICIPANTS[giverIndex].name;
   const giverKey = toFirebaseGiverKey(giver);
   const ipKey = currentIp ? toFirebaseIpKey(currentIp) : null;
-  const vaultRef = ref(db, WHEEL_VAULT_PATH);
 
   try {
-    for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt++) {
-      const snap = await get(vaultRef);
-      const rawVault = snap.val();
+    for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
+      const { spunGivers, takenRecipients, isIpLocked } = await readWheelFlags(
+        db,
+        ipKey,
+      );
+      const spinCount = Object.values(spunGivers).filter((v) => v === true).length;
 
-      if (rawVault !== null && !isEncryptedVault(rawVault)) {
-        return {
-          status: "error",
-          message: "Encrypted vault format in Firebase is invalid.",
-        };
+      if (isIpLocked) {
+        return { status: "ip_locked", spinCount };
       }
 
-      const expectedRev = isEncryptedVault(rawVault) ? rawVault.rev : 0;
-      const plain = await decryptVaultState(rawVault);
-      const currentSpinCount = Object.keys(plain.spinsByGiver).length;
-
-      if (ipKey && plain.lockedIps[ipKey]) {
-        return {
-          status: "ip_locked",
-          record: plain.lockedIps[ipKey],
-          spinCount: currentSpinCount,
-        };
-      }
-
-      if (plain.spinsByGiver[giverKey]) {
-        return {
-          status: "giver_already_spun",
-          giver,
-          spinCount: currentSpinCount,
-        };
+      if (spunGivers[giverKey] === true) {
+        return { status: "giver_already_spun", giver, spinCount };
       }
 
       const spunGiverIndices = new Set<number>();
-      const takenRecipientIndices = new Set<number>();
+      for (const [key, flag] of Object.entries(spunGivers)) {
+        if (flag !== true) continue;
+        const idx = findParticipantIndex(key);
+        if (idx !== -1) spunGiverIndices.add(idx);
+      }
 
-      for (const entry of Object.values(plain.spinsByGiver)) {
-        if (!entry) continue;
-        const gIdx = findParticipantIndex(entry.giver);
-        if (gIdx !== -1) spunGiverIndices.add(gIdx);
+      const takenRecipientIndices = new Set<number>();
+      for (const [key, flag] of Object.entries(takenRecipients)) {
+        if (flag !== true) continue;
+        const idx = Number(key);
         if (
-          typeof entry.recipientIndex === "number" &&
-          Number.isInteger(entry.recipientIndex) &&
-          entry.recipientIndex >= 0 &&
-          entry.recipientIndex < PARTICIPANTS.length
+          Number.isInteger(idx) &&
+          idx >= 0 &&
+          idx < PARTICIPANTS.length
         ) {
-          takenRecipientIndices.add(entry.recipientIndex);
+          takenRecipientIndices.add(idx);
         }
       }
 
@@ -189,37 +201,61 @@ export async function claimWheelSpin(
         takenRecipientIndices,
       );
       if (recipientIndex === -1) {
-        return { status: "all_taken", spinCount: currentSpinCount };
+        return { status: "all_taken", spinCount };
       }
 
-      const record: SpinLockRecord = {
-        giver,
-        recipient: PARTICIPANTS[recipientIndex].name,
-        recipientIndex,
-        ip: currentIp,
-        spunAt: Date.now(),
+      const updates: Record<string, true> = {
+        [`spunGivers/${giverKey}`]: true,
+        [`takenRecipients/${recipientIndex}`]: true,
       };
+      if (ipKey) {
+        updates[`lockedIps/${ipKey}`] = true;
+      }
 
-      const nextPlain: VaultPlainState = {
-        spinsByGiver: { ...plain.spinsByGiver, [giverKey]: record },
-        lockedIps: ipKey
-          ? { ...plain.lockedIps, [ipKey]: record }
-          : { ...plain.lockedIps },
-      };
-
-      const nextVault = await encryptVaultState(nextPlain, expectedRev + 1);
-
-      const txResult = await runTransaction(vaultRef, (live) => {
-        const liveRev = isEncryptedVault(live) ? live.rev : 0;
-        if (liveRev !== expectedRev) return undefined;
-        return nextVault;
-      });
-
-      if (txResult.committed) {
+      try {
+        await update(ref(db, WHEEL_BASE_PATH), updates);
+        const record: SpinLockRecord = {
+          giver,
+          recipient: PARTICIPANTS[recipientIndex].name,
+          recipientIndex,
+          ip: currentIp,
+          spunAt: Date.now(),
+        };
         return {
           status: "claimed",
           record,
-          spinCount: Object.keys(nextPlain.spinsByGiver).length,
+          spinCount: spinCount + 1,
+        };
+      } catch (writeError) {
+        if (!isPermissionError(writeError)) {
+          throw writeError;
+        }
+
+        // Write-once rule rejected because one of the target keys now exists, or rules block writes.
+        const fresh = await readWheelFlags(db, ipKey);
+        const freshCount = Object.values(fresh.spunGivers).filter(
+          (v) => v === true,
+        ).length;
+
+        if (fresh.isIpLocked) {
+          return { status: "ip_locked", spinCount: freshCount };
+        }
+        if (fresh.spunGivers[giverKey] === true) {
+          return {
+            status: "giver_already_spun",
+            giver,
+            spinCount: freshCount,
+          };
+        }
+        if (fresh.takenRecipients[String(recipientIndex)] === true) {
+          // Concurrent collision on that recipient; retry with updated takenRecipients.
+          continue;
+        }
+
+        return {
+          status: "error",
+          message:
+            "Firebase Realtime Database Rules are blocking writes to secretSantaWheel/v3. Paste the updated rules in Firebase Console.",
         };
       }
     }
@@ -233,13 +269,13 @@ export async function claimWheelSpin(
       return {
         status: "error",
         message:
-          "Firebase database rules are blocking writes to secretSantaWheel/vault. Update your Realtime Database Rules to allow read/write on secretSantaWheel/vault.",
+          "Firebase Realtime Database Rules are blocking reads on secretSantaWheel/v3. Paste the updated rules in Firebase Console.",
       };
     }
     return {
       status: "error",
       message:
-        "Could not reach Firebase to lock your encrypted spin. Check your connection and try again.",
+        "Could not reach Firebase to lock your spin. Check your connection and try again.",
     };
   }
 }

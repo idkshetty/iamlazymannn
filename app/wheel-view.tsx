@@ -121,6 +121,7 @@ export default function WheelView() {
   const [checkingLock, setCheckingLock] = useState(true);
   const [detectedIp, setDetectedIp] = useState<string | null>(null);
   const [lockRecord, setLockRecord] = useState<SpinLockRecord | null>(null);
+  const [ipLockedExternally, setIpLockedExternally] = useState(false);
   const [spinCount, setSpinCount] = useState<number | null>(null);
   const [claiming, setClaiming] = useState(false);
   const [spinning, setSpinning] = useState(false);
@@ -212,19 +213,14 @@ export default function WheelView() {
       setCheckingLock(false);
 
       unsubscribe = subscribeWheelState(
-        ({ spinCount: liveCount, lockedRecordForIp }) => {
+        ({ spinCount: liveCount, isIpLocked }) => {
           if (!active) return;
           setSpinCount(liveCount);
           setFirebaseError("");
 
           // Never interrupt an active spin animation when our own claim commits
-          if (!spinningRef.current && lockedRecordForIp) {
-            void writeSpinLock(lockedRecordForIp);
-            setLockRecord(lockedRecordForIp);
-            rotationRef.current = getRestRotationForIndex(
-              lockedRecordForIp.recipientIndex,
-            );
-            redraw();
+          if (!spinningRef.current && isIpLocked) {
+            setIpLockedExternally(true);
           }
         },
         ip,
@@ -291,10 +287,7 @@ export default function WheelView() {
         setSpinCount(claim.spinCount);
       }
       if (claim.status === "ip_locked") {
-        await writeSpinLock(claim.record);
-        setLockRecord(claim.record);
-        rotationRef.current = getRestRotationForIndex(claim.record.recipientIndex);
-        redraw();
+        setIpLockedExternally(true);
       } else if (claim.status === "giver_already_spun") {
         setError(
           `${claim.giver} has already spun the wheel! Each person can only spin once.`,
@@ -464,6 +457,17 @@ export default function WheelView() {
                     {hideRecipient ? "👀 Show my person" : "🙈 Hide name"}
                   </button>
                 </div>
+              </div>
+            ) : ipLockedExternally && !spinning ? (
+              <div className="wheel-locked-card">
+                <p className="wheel-ip-badge">
+                  🔒 IP LOCKED — 1 SPIN ONLY{detectedIp ? ` (${detectedIp})` : ""}
+                </p>
+                <p className="wheel-lock-note">
+                  This IP has already spun the wheel and cannot spin again. Open the
+                  site on the same browser you originally spun on to see your saved
+                  match.
+                </p>
               </div>
             ) : (
               <form className="wheel-form" onSubmit={handleSpin}>
