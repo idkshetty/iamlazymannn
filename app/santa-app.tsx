@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { assetPath } from "@/lib/assets";
 import Snowfall from "./snowfall";
 import WheelView from "./wheel-view";
@@ -140,6 +140,7 @@ export default function SantaApp() {
   const [view, setView] = useState<View>("home");
   const [modal, setModal] = useState<ModalKind>(null);
   const impactSequenceRef = useRef<HTMLAudioElement>(null);
+  const bgMusicRef = useRef<HTMLAudioElement>(null);
   const [buttonFalling, setButtonFalling] = useState(false);
   const [personSquished, setPersonSquished] = useState(false);
   const chaosGateRef = useRef({
@@ -147,6 +148,43 @@ export default function SantaApp() {
     soundFinished: false,
     navigated: false,
   });
+
+  const ensureBgMusicPlaying = useCallback(() => {
+    const audio = bgMusicRef.current;
+    if (!audio) return;
+    audio.loop = true;
+    audio.volume = 0.55;
+    if (audio.paused) {
+      const playback = audio.play();
+      if (playback) void playback.catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const audio = bgMusicRef.current;
+    if (!audio) return;
+
+    ensureBgMusicPlaying();
+
+    const unlockEvents = ["pointerdown", "click", "touchstart", "keydown"] as const;
+    const unlock = () => ensureBgMusicPlaying();
+    const removeUnlockListeners = () => {
+      unlockEvents.forEach((evt) =>
+        window.removeEventListener(evt, unlock, true),
+      );
+    };
+    const onPlaying = () => removeUnlockListeners();
+
+    unlockEvents.forEach((evt) =>
+      window.addEventListener(evt, unlock, { capture: true, passive: true }),
+    );
+    audio.addEventListener("playing", onPlaying);
+
+    return () => {
+      removeUnlockListeners();
+      audio.removeEventListener("playing", onPlaying);
+    };
+  }, [ensureBgMusicPlaying]);
 
   useEffect(() => {
     function sync() {
@@ -184,6 +222,7 @@ export default function SantaApp() {
     if (gate.landed) return;
     gate.landed = true;
     setPersonSquished(true);
+    ensureBgMusicPlaying();
     const impactSequence = impactSequenceRef.current;
     if (impactSequence) {
       impactSequence.currentTime = 0;
@@ -203,6 +242,7 @@ export default function SantaApp() {
 
   function startChaos(button: HTMLButtonElement, figure: HTMLImageElement) {
     if (buttonFalling) return;
+    ensureBgMusicPlaying();
     const buttonRect = button.getBoundingClientRect();
     const figureRect = figure.getBoundingClientRect();
     const impactY =
@@ -280,6 +320,16 @@ export default function SantaApp() {
         <Home start={startChaos} falling={buttonFalling} squished={personSquished} />
       )}
       {view === "wheel" && <WheelView />}
+      <audio
+        ref={bgMusicRef}
+        src={assetPath("/bg-music.mp3")}
+        loop
+        autoPlay
+        preload="auto"
+        playsInline
+        aria-hidden="true"
+        onEnded={() => ensureBgMusicPlaying()}
+      />
       <audio
         ref={impactSequenceRef}
         src={assetPath("/impact-and-scream.m4a")}
