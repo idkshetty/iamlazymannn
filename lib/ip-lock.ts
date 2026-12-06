@@ -8,11 +8,41 @@ export type SpinLockRecord = {
   spunAt: number;
 };
 
-const STORAGE_DEVICE_KEY = "santa_wheel_lock_v1";
-const STORAGE_IPS_KEY = "santa_wheel_locked_ips_v1";
-const COOKIE_KEY = "santa_wheel_lock_v1";
-const IDB_NAME = "SantaWheelLockDB";
+const STORAGE_DEVICE_KEY = "santa_wheel_lock_v2";
+const STORAGE_IPS_KEY = "santa_wheel_locked_ips_v2";
+const COOKIE_KEY = "santa_wheel_lock_v2";
+const IDB_NAME = "SantaWheelLockDB_v2";
 const IDB_STORE = "locks";
+
+const LEGACY_STORAGE_DEVICE_KEY = "santa_wheel_lock_v1";
+const LEGACY_STORAGE_IPS_KEY = "santa_wheel_locked_ips_v1";
+const LEGACY_COOKIE_KEY = "santa_wheel_lock_v1";
+const LEGACY_IDB_NAME = "SantaWheelLockDB";
+
+let legacyCleared = false;
+
+function clearLegacyV1Locks(): void {
+  if (legacyCleared || typeof window === "undefined") return;
+  legacyCleared = true;
+  try {
+    window.localStorage.removeItem(LEGACY_STORAGE_DEVICE_KEY);
+    window.localStorage.removeItem(LEGACY_STORAGE_IPS_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
+  try {
+    document.cookie = `${LEGACY_COOKIE_KEY}=; max-age=0; path=/; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors.
+  }
+  try {
+    if ("indexedDB" in window) {
+      window.indexedDB.deleteDatabase(LEGACY_IDB_NAME);
+    }
+  } catch {
+    // Ignore IndexedDB errors.
+  }
+}
 
 function isValidRecord(value: unknown): value is SpinLockRecord {
   if (!value || typeof value !== "object") return false;
@@ -203,6 +233,7 @@ async function writeIdbLock(record: SpinLockRecord): Promise<void> {
 /** Read any existing spin lock across localStorage, IndexedDB, and cookies, healing missing layers. */
 export async function readSpinLock(currentIp: string | null): Promise<SpinLockRecord | null> {
   if (typeof window === "undefined") return null;
+  clearLegacyV1Locks();
 
   const found =
     readLocalStorageLock(currentIp) ??

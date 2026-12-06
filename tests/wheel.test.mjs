@@ -4,8 +4,8 @@ import {
   PARTICIPANTS,
   computeTargetRotation,
   findParticipantIndex,
-  getRecipientIndexForGiver,
   getRestRotationForIndex,
+  pickNextRecipientIndex,
   toFirebaseGiverKey,
   toFirebaseIpKey,
 } from "../lib/wheel-data.ts";
@@ -37,26 +37,37 @@ test("PARTICIPANTS contains the exact 16 names in clockwise order", () => {
   assert.equal(PARTICIPANTS.length, 16);
 });
 
-test("decoded assignment is a valid 16-element single-cycle derangement", () => {
-  const recipients = PARTICIPANTS.map((_, i) => getRecipientIndexForGiver(i));
+test("pickNextRecipientIndex completes 200 randomized 16-person simulations with zero duplicates or deadlocks", () => {
+  for (let run = 0; run < 200; run++) {
+    const order = Array.from({ length: 16 }, (_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
 
-  assert.equal(new Set(recipients).size, 16);
-  for (let i = 0; i < 16; i++) {
-    const r = recipients[i];
-    assert.ok(Number.isInteger(r) && r >= 0 && r < 16);
-    assert.notEqual(r, i, `Self-assignment at index ${i}`);
-    assert.notEqual(recipients[r], i, `2-cycle between ${i} and ${r}`);
-  }
+    const spunGivers = new Set();
+    const takenRecipients = new Set();
 
-  const visited = new Set();
-  let cur = 0;
-  for (let step = 0; step < 16; step++) {
-    assert.ok(!visited.has(cur), "Cycle ended early");
-    visited.add(cur);
-    cur = recipients[cur];
+    for (const giver of order) {
+      const recipient = pickNextRecipientIndex(giver, spunGivers, takenRecipients);
+      assert.ok(recipient >= 0 && recipient < 16);
+      assert.notEqual(recipient, giver, `Self-assignment at run=${run}, giver=${giver}`);
+      assert.ok(!takenRecipients.has(recipient), `Duplicate recipient at run=${run}`);
+      spunGivers.add(giver);
+      takenRecipients.add(recipient);
+    }
+
+    assert.equal(spunGivers.size, 16);
+    assert.equal(takenRecipients.size, 16);
   }
-  assert.equal(cur, 0);
-  assert.equal(visited.size, 16);
+});
+
+test("pickNextRecipientIndex avoids 16th-person self-draw deadlock when 2 givers remain", () => {
+  const spun = new Set(Array.from({ length: 14 }, (_, i) => i));
+  const taken = new Set(Array.from({ length: 14 }, (_, i) => i + 1));
+  for (let i = 0; i < 20; i++) {
+    assert.equal(pickNextRecipientIndex(14, spun, taken), 15);
+  }
 });
 
 test("findParticipantIndex and Firebase key sanitizers handle all edge cases", () => {

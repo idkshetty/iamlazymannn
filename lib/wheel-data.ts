@@ -22,10 +22,6 @@ export const PARTICIPANTS: readonly WheelParticipant[] = [
   { name: "Shambavi", color: "#c75d33" },
 ];
 
-const MASKED_TARGETS = [
-  81, 108, 103, 97, 122, 119, 141, 138, 150, 153, 162, 164, 168, 176, 187, 203,
-] as const;
-
 const TWO_PI = Math.PI * 2;
 
 /** Normalize a participant name for case-insensitive exact lookup. */
@@ -52,13 +48,65 @@ export function findParticipantIndex(input: string): number {
   );
 }
 
-/** Resolve the unique Secret Santa recipient index for a given giver index. */
-export function getRecipientIndexForGiver(giverIndex: number): number {
-  if (!Number.isInteger(giverIndex) || giverIndex < 0 || giverIndex >= PARTICIPANTS.length) {
+/** Cryptographically unbiased uniform float in [0, 1) with Math.random fallback. */
+export function cryptoRandom(): number {
+  if (
+    typeof globalThis !== "undefined" &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.getRandomValues === "function"
+  ) {
+    const buf = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(buf);
+    return buf[0] / 0x100000000;
+  }
+  return Math.random();
+}
+
+/**
+ * Pick a live random untaken recipient for `giverIndex`, skipping self and
+ * anyone who already has a giver, while preventing 16th-person self-draw deadlocks.
+ */
+export function pickNextRecipientIndex(
+  giverIndex: number,
+  spunGiverIndices: ReadonlySet<number>,
+  takenRecipientIndices: ReadonlySet<number>,
+  rng: () => number = cryptoRandom,
+): number {
+  if (
+    !Number.isInteger(giverIndex) ||
+    giverIndex < 0 ||
+    giverIndex >= PARTICIPANTS.length
+  ) {
     throw new RangeError(`Invalid participant index: ${giverIndex}`);
   }
-  const mask = (0x5a + giverIndex * 7) & 0xff;
-  return MASKED_TARGETS[giverIndex] ^ mask;
+
+  const availableRecipients: number[] = [];
+  const remainingOtherGivers: number[] = [];
+
+  for (let i = 0; i < PARTICIPANTS.length; i++) {
+    if (i !== giverIndex && !takenRecipientIndices.has(i)) {
+      availableRecipients.push(i);
+    }
+    if (i !== giverIndex && !spunGiverIndices.has(i)) {
+      remainingOtherGivers.push(i);
+    }
+  }
+
+  if (availableRecipients.length === 0) return -1;
+
+  // If only one other unspun giver remains and they do not have a giver yet,
+  // assign them now so the final spinner is never forced to draw themselves.
+  if (
+    remainingOtherGivers.length === 1 &&
+    availableRecipients.includes(remainingOtherGivers[0])
+  ) {
+    return remainingOtherGivers[0];
+  }
+
+  const pick = Math.floor(rng() * availableRecipients.length);
+  return availableRecipients[
+    Math.min(availableRecipients.length - 1, Math.max(0, pick))
+  ];
 }
 
 /** Compute the modulo-2pi wheel angle that centers slice `targetIndex` under 12 o'clock. */

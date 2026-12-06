@@ -13,11 +13,7 @@ import {
   writeSpinLock,
   type SpinLockRecord,
 } from "@/lib/ip-lock";
-import {
-  claimWheelSpin,
-  subscribeWheelState,
-  syncExistingLocalLockToFirebase,
-} from "@/lib/firebase-wheel";
+import { claimWheelSpin, subscribeWheelState } from "@/lib/firebase-wheel";
 
 const TWO_PI = Math.PI * 2;
 const SLICE_COUNT = PARTICIPANTS.length;
@@ -212,7 +208,6 @@ export default function WheelView() {
         setLockRecord(localExisting);
         rotationRef.current = getRestRotationForIndex(localExisting.recipientIndex);
         redraw();
-        void syncExistingLocalLockToFirebase(localExisting, ip);
       }
       setCheckingLock(false);
 

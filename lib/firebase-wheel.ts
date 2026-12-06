@@ -12,7 +12,7 @@ import type { SpinLockRecord } from "./ip-lock";
 import {
   PARTICIPANTS,
   findParticipantIndex,
-  getRecipientIndexForGiver,
+  pickNextRecipientIndex,
   toFirebaseGiverKey,
   toFirebaseIpKey,
 } from "./wheel-data";
@@ -29,7 +29,7 @@ const firebaseConfig = {
   measurementId: "G-3EL6VERQFD",
 };
 
-const WHEEL_STATE_PATH = "secretSantaWheel/state";
+const WHEEL_STATE_PATH = "secretSantaWheel/round2";
 
 export type WheelDbState = {
   spinsByGiver?: Record<string, SpinLockRecord>;
@@ -99,69 +99,8 @@ export function subscribeWheelState(
 }
 
 /**
- * Idempotently backfill a valid pre-Firebase local lock into Firebase RTDB so
- * returning early spinners are counted in `spinCount` and globally IP-locked.
- */
-export async function syncExistingLocalLockToFirebase(
-  record: SpinLockRecord,
-  currentIp: string | null,
-): Promise<void> {
-  const db = getWheelDb();
-  if (!db) return;
-
-  const giverIndex = findParticipantIndex(record.giver);
-  if (giverIndex === -1) return;
-  if (record.recipientIndex !== getRecipientIndexForGiver(giverIndex)) return;
-
-  const giverKey = toFirebaseGiverKey(PARTICIPANTS[giverIndex].name);
-  const ip = currentIp || record.ip;
-  const ipKey = ip ? toFirebaseIpKey(ip) : null;
-  const stateRef = ref(db, WHEEL_STATE_PATH);
-
-  try {
-    await runTransaction(stateRef, (current) => {
-      const existing = (current as WheelDbState | null) ?? {};
-      const spinsByGiver: Record<string, SpinLockRecord> = {
-        ...(existing.spinsByGiver ?? {}),
-      };
-      const lockedIps: Record<string, SpinLockRecord> = {
-        ...(existing.lockedIps ?? {}),
-      };
-
-      const hasGiver = Boolean(spinsByGiver[giverKey]);
-      const hasIp = !ipKey || Boolean(lockedIps[ipKey]);
-      if (hasGiver && hasIp) return undefined;
-
-      const normalizedRecord: SpinLockRecord = {
-        giver: PARTICIPANTS[giverIndex].name,
-        recipient: PARTICIPANTS[record.recipientIndex].name,
-        recipientIndex: record.recipientIndex,
-        ip: ip ?? null,
-        spunAt: record.spunAt,
-      };
-
-      if (!hasGiver) {
-        spinsByGiver[giverKey] = normalizedRecord;
-      }
-      if (ipKey && !lockedIps[ipKey]) {
-        lockedIps[ipKey] = normalizedRecord;
-      }
-
-      return {
-        spinsByGiver,
-        lockedIps,
-        spinCount: Object.keys(spinsByGiver).length,
-        updatedAt: Date.now(),
-      } satisfies WheelDbState;
-    });
-  } catch {
-    // Best-effort backfill; ignore errors silently.
-  }
-}
-
-/**
- * Atomically claim the Secret Santa match for `giverIndex` and lock `currentIp`
- * globally in Firebase Realtime Database.
+ * Atomically claim a truly random untaken Secret Santa match for `giverIndex`
+ * and lock `currentIp` globally in Firebase Realtime Database.
  */
 export async function claimWheelSpin(
   giverIndex: number,
@@ -190,7 +129,30 @@ export async function claimWheelSpin(
       if (ipKey && lockedIps[ipKey]) return undefined;
       if (spinsByGiver[giverKey]) return undefined;
 
-      const recipientIndex = getRecipientIndexForGiver(giverIndex);
+      const spunGiverIndices = new Set<number>();
+      const takenRecipientIndices = new Set<number>();
+
+      for (const entry of Object.values(spinsByGiver)) {
+        if (!entry) continue;
+        const gIdx = findParticipantIndex(entry.giver);
+        if (gIdx !== -1) spunGiverIndices.add(gIdx);
+        if (
+          typeof entry.recipientIndex === "number" &&
+          Number.isInteger(entry.recipientIndex) &&
+          entry.recipientIndex >= 0 &&
+          entry.recipientIndex < PARTICIPANTS.length
+        ) {
+          takenRecipientIndices.add(entry.recipientIndex);
+        }
+      }
+
+      const recipientIndex = pickNextRecipientIndex(
+        giverIndex,
+        spunGiverIndices,
+        takenRecipientIndices,
+      );
+      if (recipientIndex === -1) return undefined;
+
       const record: SpinLockRecord = {
         giver,
         recipient: PARTICIPANTS[recipientIndex].name,
